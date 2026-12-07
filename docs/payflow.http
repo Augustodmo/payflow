@@ -1,0 +1,115 @@
+### Payflow: fluxo completo
+# Use com a extensão REST Client (VS Code) ou o cliente HTTP do IntelliJ.
+# Execute as requisições em ordem; os ids são capturados automaticamente.
+
+@base = http://localhost:3000
+
+### 1. Criar conta (a chave só aparece aqui)
+# @name signup
+POST {{base}}/v1/merchants
+Content-Type: application/json
+
+{
+  "name": "Café do Augusto",
+  "email": "augusto+{{$randomInt 1 99999}}@exemplo.com",
+  "city": "Maringá"
+}
+
+###
+@key = {{signup.response.body.apiKey}}
+
+### 2. Cliente com CPF
+# @name customer
+POST {{base}}/v1/customers
+Authorization: Bearer {{key}}
+Content-Type: application/json
+
+{
+  "name": "Maria Oliveira",
+  "email": "maria@exemplo.com",
+  "document": "529.982.247-25",
+  "phone": "(44) 99876-5432"
+}
+
+### 3. Cobrança Pix de R$ 49,90
+# @name pix
+POST {{base}}/v1/payments
+Authorization: Bearer {{key}}
+Content-Type: application/json
+Idempotency-Key: pedido-1042
+
+{
+  "amount": 4990,
+  "method": "pix",
+  "customerId": "{{customer.response.body.id}}",
+  "description": "Pedido #1042"
+}
+
+### 4. Repetir a mesma requisição (resposta idêntica, header Idempotent-Replayed)
+POST {{base}}/v1/payments
+Authorization: Bearer {{key}}
+Content-Type: application/json
+Idempotency-Key: pedido-1042
+
+{
+  "amount": 4990,
+  "method": "pix",
+  "customerId": "{{customer.response.body.id}}",
+  "description": "Pedido #1042"
+}
+
+### 5. Simular o pagamento do Pix
+POST {{base}}/v1/sandbox/payments/{{pix.response.body.id}}/pay-pix
+Authorization: Bearer {{key}}
+
+### 6. Estorno parcial de R$ 10,00
+POST {{base}}/v1/payments/{{pix.response.body.id}}/refunds
+Authorization: Bearer {{key}}
+Content-Type: application/json
+
+{ "amount": 1000, "reason": "Item faltando" }
+
+### 7. Cartão que aprova a primeira cobrança e recusa as renovações
+# @name card
+POST {{base}}/v1/payment-methods
+Authorization: Bearer {{key}}
+Content-Type: application/json
+
+{
+  "customerId": "{{customer.response.body.id}}",
+  "card": {
+    "number": "4000 0000 0000 0341",
+    "expMonth": 12,
+    "expYear": 2031,
+    "cvc": "123",
+    "holderName": "Maria Oliveira"
+  }
+}
+
+### 8. Plano mensal de R$ 29,90
+# @name plan
+POST {{base}}/v1/plans
+Authorization: Bearer {{key}}
+Content-Type: application/json
+
+{ "name": "Pro", "amount": 2990, "interval": "month" }
+
+### 9. Assinatura (cobra o primeiro mês na hora)
+# @name subscription
+POST {{base}}/v1/subscriptions
+Authorization: Bearer {{key}}
+Content-Type: application/json
+
+{
+  "customerId": "{{customer.response.body.id}}",
+  "planId": "{{plan.response.body.id}}",
+  "paymentMethodId": "{{card.response.body.id}}"
+}
+
+### 10. Forçar a renovação (execute 4 vezes: past_due 1, 2, 3 e depois canceled)
+POST {{base}}/v1/sandbox/subscriptions/{{subscription.response.body.id}}/renew
+Authorization: Bearer {{key}}
+
+### 11. Linha do tempo de eventos
+GET {{base}}/v1/events?limit=20
+Authorization: Bearer {{key}}
